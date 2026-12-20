@@ -1,7 +1,7 @@
 // node --test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TYPES, altOf, graphsIn, markdownOf, numberOf, readTable, rowsOf, sectionsIn, specOf, tablesIn, urlOf } from "./chart.mjs";
+import { TYPES, altOf, graphsIn, markdownOf, numberOf, readTable, rowsOf, sectionsIn, specOf, tablesIn, urlOf, suggest } from "./chart.mjs";
 
 const data = 'Quarter,"North, upper",South (b)\nQ1,12,9\nQ2,,11.5\nQ3,-14,16';
 
@@ -66,4 +66,19 @@ test("finds tables with numbers, and where sections end", () => {
 test("refuses a link that would be too long", () => {
   const rows = Array.from({ length: 250 }, (_, i) => `a long label number ${i},${i},${i}`).join("\n");
   assert.throws(() => urlOf({ data: "L,A,B\n" + rows }), /too much data/);
+});
+
+test("suggests the graphs that suit the data, best first", () => {
+  const of = (d) => suggest(d).map((x) => x.type);
+  assert.deepEqual(of("Quarter,North,South\nQ1,12,9\nQ2,15,11"), ["line", "bar", "area", "stacked"]);
+  assert.deepEqual(of("Species,Count\nKiwi,12\nTui,30"), ["bar", "horizontal", "pie"]);
+  assert.equal(of("Part,Share\nA,60\nB,40")[0], "pie");
+  assert.deepEqual(of("Dose,Growth\n1,2\n5,9\n3,4"), ["scatter"]);
+  assert.deepEqual(of("Dose,Growth\n1,2\n3,4\n5,9"), ["scatter", "line"]);
+  assert.equal(of("Name,N\nA very long label indeed,3\nB,4")[0], "horizontal");
+  // Below zero, nothing that shows parts of a whole.
+  assert.deepEqual(of("City,Change\nA,-3\nB,4"), ["bar", "horizontal"]);
+  assert.throws(() => suggest(""));
+  // Every one it offers can be drawn.
+  for (const d of ["Q,N\nQ1,1\nQ2,2", "A,B\n1,2\n2,3\n4,4", "L,A,B\nx,1,2\ny,3,4"]) for (const { type } of suggest(d)) assert.ok(urlOf({ type, data: d }));
 });

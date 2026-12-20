@@ -1,5 +1,5 @@
 import { addon } from "./sdk.mjs";
-import { HOST, SIZES, TYPES, clean, configOf, graphsIn, markdownOf, sectionsIn, tablesIn, urlOf } from "./chart.mjs";
+import { HOST, SIZES, TYPES, clean, configOf, graphsIn, markdownOf, sectionsIn, tablesIn, urlOf, suggest } from "./chart.mjs";
 
 /** Ask quickchart.io for a picture; what went wrong in plain words if it can't. */
 async function picture(url, init) {
@@ -47,6 +47,7 @@ const MOVED = "The document changed. Look at the list again and retry.";
 
 async function panel(q, ctx) {
   if (q.do === "look") return look(ctx);
+  if (q.do === "suggest") return { types: suggest(q.data) };
   if (q.do === "preview") return { image: await preview(q.spec) };
   if (q.do === "insert") {
     const markdown = await checked(q.spec);
