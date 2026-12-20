@@ -1,0 +1,20 @@
+{
+  "id": "quickchart",
+  "name": "QuickChart graphs",
+  "version": "0.1.0",
+  "api": 1,
+  "main": "main.mjs",
+  "description": "Turns a table into a graph, put in the document as an ordinary image link that any Markdown app shows. Drawn by quickchart.io, which is sent the graph's data.",
+  "permissions": ["document:read", "document:edit"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "add",
+        "title": "Graph the last table",
+        "description": "Puts in a graph. With no arguments: a bar chart of the document's last table, after that table. Otherwise key=value arguments: type (bar, horizontal, stacked, line, area, scatter, pie, doughnut), title, x, y (axis titles), data (CSV, rows split by \\n; none: the last table), section (a heading, for where it goes), size (normal, wide, square), values=yes, zero=yes."
+      }
+    ],
+    "panel": { "title": "Graphs", "page": "panel.html" },
+    "skill": "skill.md"
+  }
+}

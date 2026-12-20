@@ -1,0 +1,210 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Graphs</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; font: 13px/1.45 var(--font, system-ui, sans-serif); color: var(--text, #1f2328); background: var(--bg, #fff); }
+  [hidden] { display: none !important; }
+  form { display: grid; gap: 10px; }
+  label, .label { display: block; font-size: 12px; color: var(--muted, #656d76); margin-bottom: 3px; }
+  input, select, textarea, button { font: inherit; color: inherit; }
+  input:not([type=checkbox]), select, textarea { width: 100%; padding: 5px 7px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; background: var(--bg, #fff); }
+  textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; white-space: pre; resize: vertical; }
+  :focus-visible { outline: 2px solid var(--accent, #0969da); outline-offset: 1px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .check { display: flex; gap: 6px; align-items: center; margin: 0; color: inherit; font-size: 13px; }
+  button { padding: 6px 11px; border: 1px solid var(--border, #d0d7de); border-radius: 6px; background: none; cursor: pointer; }
+  button:hover { background: var(--hover, #eaeef2); }
+  button.go { background: var(--accent, #0969da); border-color: transparent; color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  #preview { min-height: 120px; display: grid; place-items: center; border: 1px solid var(--border, #d0d7de); border-radius: 6px; overflow: hidden; color: var(--muted, #656d76); }
+  #preview img { display: block; max-width: 100%; height: auto; }
+  #preview.old img { opacity: .5; }
+  #status { margin: 0; min-height: 1.45em; }
+  #status.bad { color: #cf222e; }
+  [data-theme=dark] #status.bad { color: #ff7b72; }
+  .note { margin: 0; font-size: 12px; color: var(--muted, #656d76); }
+</style>
+
+<form id="form">
+  <div>
+    <label for="which">Graph</label>
+    <select id="which"><option value="">New graph</option></select>
+  </div>
+
+  <div class="two">
+    <div>
+      <label for="type">Type</label>
+      <select id="type">
+        <option value="bar">Bar</option>
+        <option value="horizontal">Horizontal bar</option>
+        <option value="stacked">Stacked bar</option>
+        <option value="line">Line</option>
+        <option value="area">Area</option>
+        <option value="scatter">Scatter</option>
+        <option value="pie">Pie</option>
+        <option value="doughnut">Doughnut</option>
+      </select>
+    </div>
+    <div>
+      <label for="size">Size</label>
+      <select id="size"><option value="normal">Normal</option><option value="wide">Wide</option><option value="square">Square</option></select>
+    </div>
+  </div>
+
+  <div id="from" hidden>
+    <label for="table">Use a table from this document</label>
+    <select id="table"></select>
+  </div>
+  <div>
+    <label for="data" id="dataLabel"></label>
+    <textarea id="data" rows="7" spellcheck="false"></textarea>
+  </div>
+
+  <div><label for="title">Title</label><input id="title"></div>
+  <div class="two" id="axes">
+    <div><label for="x">Horizontal axis</label><input id="x"></div>
+    <div><label for="y">Vertical axis</label><input id="y"></div>
+  </div>
+  <div class="row">
+    <label class="check"><input type="checkbox" id="values"> Show numbers</label>
+    <label class="check" id="zeroBox"><input type="checkbox" id="zero"> Start at zero</label>
+  </div>
+
+  <div id="preview" aria-live="polite">The graph shows here.</div>
+  <p id="status" role="status"></p>
+
+  <div id="place">
+    <label for="section">Put it</label>
+    <select id="section"></select>
+  </div>
+  <div class="row">
+    <button class="go" id="go" type="submit">Add to document</button>
+  </div>
+  <p class="note">Drawn by quickchart.io. The graph's data is sent there and is readable in the image's link, so don't use it for confidential numbers.</p>
+</form>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const FIELDS = ["type", "size", "data", "title", "x", "y"];
+  const CHECKS = ["values", "zero"];
+  const EXAMPLE = "Quarter,North,South\nQ1,12,9\nQ2,15,11\nQ3,14,16\nQ4,19,17";
+  let doc = { document: null, graphs: [], tables: [], sections: [] };
+  let asked = 0; // the newest preview; older answers are dropped
+  let timer;
+  let busy = false;
+
+  const spec = () => Object.fromEntries([...FIELDS.map((f) => [f, $(f).value]), ...CHECKS.map((f) => [f, $(f).checked])]);
+  const say = (text, bad) => { $("status").textContent = text; $("status").className = bad ? "bad" : ""; };
+  const option = (value, text) => Object.assign(document.createElement("option"), { value, textContent: text });
+
+  function fill(s) {
+    for (const f of FIELDS) $(f).value = s[f] ?? "";
+    for (const f of CHECKS) $(f).checked = !!s[f];
+    suit();
+    draw(0);
+  }
+
+  // Only what the type uses.
+  function suit() {
+    const t = $("type").value;
+    const round = t === "pie" || t === "doughnut";
+    $("axes").hidden = round;
+    $("zeroBox").hidden = !["line", "scatter"].includes(t);
+    $("dataLabel").textContent = t === "scatter" ? "Data: x in the first column, y in the others" : "Data: paste from a spreadsheet, or type CSV";
+  }
+
+  function draw(wait = 700) {
+    clearTimeout(timer);
+    const mine = ++asked;
+    $("preview").classList.add("old");
+    timer = setTimeout(async () => {
+      try {
+        const { image } = await simplesaurus.ask({ do: "preview", spec: spec() });
+        if (mine !== asked) return;
+        const img = Object.assign(new Image(), { src: image, alt: "Preview of the graph" });
+        $("preview").replaceChildren(img);
+        $("preview").classList.remove("old");
+        if (!busy) say("");
+      } catch (e) {
+        if (mine === asked) say(e.message, true);
+      }
+    }, wait);
+  }
+
+  function show(next, keep = "") {
+    doc = next;
+    $("which").replaceChildren(option("", "New graph"), ...doc.graphs.map((g, i) => {
+      const o = option(String(i), g.spec ? `Edit: ${g.spec.title || g.alt}` : `${g.alt || "A graph"} (not made here)`);
+      o.disabled = !g.spec;
+      return o;
+    }));
+    $("which").value = keep;
+    const place = $("section").value;
+    $("section").replaceChildren(option("", "At the end"), ...doc.sections.map((s, i) => option(String(i), `${"\u00a0\u00a0".repeat(s.level - 1)}At the end of “${s.text}”`)));
+    if ([...$("section").options].some((o) => o.value === place)) $("section").value = place;
+    $("from").hidden = !doc.tables.length;
+    $("table").replaceChildren(option("", "Choose a table…"), ...doc.tables.map((t, i) => option(String(i), t.name)));
+    mode();
+  }
+
+  function mode() {
+    const editing = $("which").value !== "";
+    $("place").hidden = editing;
+    $("go").textContent = editing ? "Update graph" : "Add to document";
+    $("go").disabled = busy || !doc.document;
+  }
+
+  async function refresh() {
+    if (busy) return;
+    const was = doc.graphs[$("which").value]?.url;
+    const next = await simplesaurus.ask({ do: "look" });
+    if (busy) return;
+    const i = was ? next.graphs.findIndex((g) => g.url === was) : -1;
+    show(next, i < 0 ? "" : String(i));
+    if (!doc.document) say("Open a document to add a graph to it.");
+  }
+
+  $("which").addEventListener("change", () => {
+    const g = doc.graphs[$("which").value];
+    mode();
+    fill(g ? g.spec : { type: "bar", size: "normal", data: EXAMPLE });
+  });
+  $("table").addEventListener("change", () => {
+    const t = doc.tables[$("table").value];
+    if (!t) return;
+    $("data").value = t.data;
+    $("table").value = "";
+    draw(0);
+  });
+  $("type").addEventListener("change", () => { suit(); draw(0); });
+  for (const f of [...FIELDS, ...CHECKS]) $(f).addEventListener("input", () => draw());
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (busy || !doc.document) return;
+    const which = $("which").value;
+    const at = $("section").value;
+    busy = true;
+    mode();
+    say(which === "" ? "Adding…" : "Updating…");
+    try {
+      const next = await simplesaurus.ask(which === ""
+        ? { do: "insert", spec: spec(), section: at === "" ? null : { index: Number(at), text: doc.sections[at].text } }
+        : { do: "update", spec: spec(), index: Number(which), url: doc.graphs[which].url });
+      show(next, which);
+      say(which === "" ? "Added." : "Updated.");
+    } catch (err) {
+      say(err.message, true);
+    } finally {
+      busy = false;
+      mode();
+    }
+  });
+
+  // The document may have changed while the person was in it.
+  window.addEventListener("focus", () => refresh().catch(() => {}));
+  fill({ type: "bar", size: "normal", data: EXAMPLE });
+  refresh().catch((e) => say(e.message, true));
+</script>
