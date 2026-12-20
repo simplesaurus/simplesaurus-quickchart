@@ -21,7 +21,7 @@ export const TYPES = {
   pie: "Pie chart",
   doughnut: "Doughnut chart",
 };
-export const SIZES = { normal: [600, 340], wide: [800, 340], square: [450, 450] };
+export const SIZES = { normal: [600, 340], wide: [800, 340], square: [380, 380] };
 
 /** Okabe and Ito's colours, which stay apart for colour-blind readers; used in this order. */
 export const COLORS = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#666666"];
