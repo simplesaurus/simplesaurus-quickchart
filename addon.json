@@ -18,7 +18,7 @@
       {
         "id": "add",
         "title": "Graph the last table",
-        "description": "Puts in a graph. With no arguments: a bar chart of the document's last table, at the end of that table's section, captioned like the table (a caption makes it a numbered figure). Otherwise key=value arguments: type (bar, horizontal, stacked, line, area, scatter, pie, doughnut), caption (makes it a figure), cite (a reference key, credited as the data's source), table (a table's number or words from its caption), data (CSV, rows split by \\n), title, x, y (axis titles), section (a heading, for where it goes), size (normal, wide, square), values=yes, zero=yes."
+        "description": "Puts in a graph. With no arguments: a bar chart of the document's last table, just after it, captioned like the table (a caption makes it a numbered figure). Otherwise key=value arguments: type (bar, horizontal, stacked, line, area, scatter, pie, doughnut), caption (makes it a figure), cite (a reference key, credited as the data's source), table (a table's number or words from its caption), data (CSV, rows split by \\n), title, x, y (axis titles), section (a heading: at the end of its section) or after (words from a paragraph: after it), size (normal, wide, square), values=yes, zero=yes."
       },
       {
         "id": "update",

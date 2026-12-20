@@ -209,7 +209,7 @@ async function panel(q, ctx) {
 
 // ------------------------------------------------------------- commands
 
-const KEYS = ["type", "title", "x", "y", "data", "table", "section", "size", "values", "zero", "caption", "cite"];
+const KEYS = ["type", "title", "x", "y", "data", "table", "section", "after", "size", "values", "zero", "caption", "cite"];
 
 async function add(ctx) {
   const a = {};
@@ -224,9 +224,9 @@ async function add(ctx) {
 
   const { text } = await ctx.read();
   const tables = tablesIn(text);
-  let where = a.section ? { section: a.section } : {};
+  let where = a.section ? { section: a.section } : a.after ? { after: a.after } : {};
   let tableCaption = "";
-  const { section, caption, cite, table, ...spec } = a;
+  const { section, after, caption, cite, table, ...spec } = a;
   if (spec.data) spec.data = spec.data.replace(/\\n/g, "\n");
   else {
     let t;
@@ -239,8 +239,8 @@ async function add(ctx) {
     spec.data = t.data;
     spec.table = t.head;
     tableCaption = t.caption;
-    // After its table: at the end of the table's own section.
-    if (!section && t.heading) where = { section: t.heading };
+    // Just after its table, unless told where.
+    if (!section && !after) where = { at: t.to };
   }
   let url = null;
   if (cite) {
