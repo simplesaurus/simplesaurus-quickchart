@@ -14,7 +14,7 @@ The graphs need an internet connection to show.
 
 ## Install
 
-Download this repository, then in Simplesaurus go to **Settings → Add-ons → Install from a folder…** and choose the folder with `addon.json` in it.
+In Simplesaurus, go to **Settings → Add-ons → Find add-ons** and install **QuickChart graphs**. Or download the zip from [the latest release](https://github.com/simplesaurus/simplesaurus-quickchart/releases/latest) and use **Install from a file…**.
 
 ## Command line
 
@@ -38,3 +38,15 @@ It has no dependencies and no build step. Run the tests with `node --test`.
 | `main.mjs` | The program Simplesaurus runs |
 | `panel.html` | The Graphs panel |
 | `sdk.mjs` | Simplesaurus's add-on library, copied unchanged |
+
+To make a release, set the version in `addon.json`, commit, tag it, and build the zip from the tag:
+
+```
+git archive --format=zip -o quickchart-0.1.0.zip v0.1.0 addon.json main.mjs chart.mjs sdk.mjs panel.html skill.md README.md LICENSE
+```
+
+Attach it to a GitHub release, then update its entry in [simplesaurus/addons](https://github.com/simplesaurus/addons).
+
+## Licence
+
+[GPL 3.0 or later](LICENSE), as Simplesaurus is.
