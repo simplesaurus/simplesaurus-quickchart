@@ -24,95 +24,122 @@
   #status { margin: 0; min-height: 1.45em; }
   #status.bad { color: #cf222e; }
   [data-theme=dark] #status.bad { color: #ff7b72; }
+  #rest, .opts { display: grid; gap: 10px; }
+  .opts { padding-top: 8px; }
+  summary { cursor: pointer; }
+  .link { border: 0; padding: 2px 0; color: var(--accent, #0969da); justify-self: start; }
+  .link:hover { background: none; text-decoration: underline; }
+  #types { display: grid; gap: 6px; }
+  #types button { text-align: left; display: grid; }
+  #types button small { color: var(--muted, #656d76); font-size: 12px; }
+  #types button[aria-checked=true] { border-color: var(--accent, #0969da); box-shadow: inset 0 0 0 1px var(--accent, #0969da); }
   .note { margin: 0; font-size: 12px; color: var(--muted, #656d76); }
 </style>
 
 <form id="form">
   <div>
-    <label for="which">Graph</label>
-    <select id="which"><option value="">New graph</option></select>
+    <label for="which">Data</label>
+    <select id="which"></select>
   </div>
+  <div id="paste" hidden>
+    <label for="data">Paste from a spreadsheet, or type CSV. The first row is headings.</label>
+    <textarea id="data" rows="6" spellcheck="false" placeholder="Month,Visitors&#10;Jan,120&#10;Feb,150"></textarea>
+  </div>
+  <button type="button" id="change" class="link" hidden>Change the numbers</button>
 
-  <div class="two">
+  <div id="rest" hidden>
     <div>
-      <label for="type">Type</label>
-      <select id="type">
-        <option value="bar">Bar</option>
-        <option value="horizontal">Horizontal bar</option>
-        <option value="stacked">Stacked bar</option>
-        <option value="line">Line</option>
-        <option value="area">Area</option>
-        <option value="scatter">Scatter</option>
-        <option value="pie">Pie</option>
-        <option value="doughnut">Doughnut</option>
-      </select>
+      <div class="label" id="typeLabel">Graphs that suit it</div>
+      <div id="types" role="radiogroup" aria-labelledby="typeLabel"></div>
+      <button type="button" id="more" class="link">Other graphs</button>
     </div>
-    <div>
-      <label for="size">Size</label>
-      <select id="size"><option value="normal">Normal</option><option value="wide">Wide</option><option value="square">Square</option></select>
+
+    <div id="preview" aria-live="polite">The graph shows here.</div>
+
+    <details>
+      <summary>Title, axes and size</summary>
+      <div class="opts">
+        <div><label for="title">Title</label><input id="title"></div>
+        <div class="two" id="axes">
+          <div><label for="x">Horizontal axis</label><input id="x"></div>
+          <div><label for="y">Vertical axis</label><input id="y"></div>
+        </div>
+        <div><label for="size">Size</label>
+          <select id="size"><option value="normal">Normal</option><option value="wide">Wide</option><option value="square">Square</option></select></div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="values"> Show numbers</label>
+          <label class="check" id="zeroBox"><input type="checkbox" id="zero"> Start at zero</label>
+        </div>
+      </div>
+    </details>
+
+    <div id="place">
+      <label for="section">Put it</label>
+      <select id="section"></select>
     </div>
-  </div>
-
-  <div id="from" hidden>
-    <label for="table">Use a table from this document</label>
-    <select id="table"></select>
-  </div>
-  <div>
-    <label for="data" id="dataLabel"></label>
-    <textarea id="data" rows="7" spellcheck="false"></textarea>
-  </div>
-
-  <div><label for="title">Title</label><input id="title"></div>
-  <div class="two" id="axes">
-    <div><label for="x">Horizontal axis</label><input id="x"></div>
-    <div><label for="y">Vertical axis</label><input id="y"></div>
-  </div>
-  <div class="row">
-    <label class="check"><input type="checkbox" id="values"> Show numbers</label>
-    <label class="check" id="zeroBox"><input type="checkbox" id="zero"> Start at zero</label>
-  </div>
-
-  <div id="preview" aria-live="polite">The graph shows here.</div>
-  <p id="status" role="status"></p>
-
-  <div id="place">
-    <label for="section">Put it</label>
-    <select id="section"></select>
-  </div>
-  <div class="row">
     <button class="go" id="go" type="submit">Add to document</button>
   </div>
+  <p id="status" role="status"></p>
   <p class="note">Drawn by quickchart.io. The graph's data is sent there and is readable in the image's link, so don't use it for confidential numbers.</p>
 </form>
 
 <script>
+  // Data first, then the graphs that suit it (chart.mjs: suggest), then the rest.
   const $ = (id) => document.getElementById(id);
-  const FIELDS = ["type", "size", "data", "title", "x", "y"];
+  const FIELDS = ["size", "data", "title", "x", "y"];
   const CHECKS = ["values", "zero"];
-  const EXAMPLE = "Quarter,North,South\nQ1,12,9\nQ2,15,11\nQ3,14,16\nQ4,19,17";
+  const NAMES = { bar: "Bar", horizontal: "Horizontal bar", stacked: "Stacked bar", line: "Line", area: "Area", scatter: "Scatter", pie: "Pie", doughnut: "Doughnut" };
   let doc = { document: null, graphs: [], tables: [], sections: [] };
-  let asked = 0; // the newest preview; older answers are dropped
+  let type = null;      // the graph chosen
+  let picked = false;   // by the person, so it stays while it can
+  let fits = [];        // what suits the data
+  let all = false;      // the other types shown too
+  let asked = 0;        // the newest question; older answers are dropped
   let timer;
   let busy = false;
 
-  const spec = () => Object.fromEntries([...FIELDS.map((f) => [f, $(f).value]), ...CHECKS.map((f) => [f, $(f).checked])]);
+  const spec = () => ({ type, ...Object.fromEntries([...FIELDS.map((f) => [f, $(f).value]), ...CHECKS.map((f) => [f, $(f).checked])]) });
   const say = (text, bad) => { $("status").textContent = text; $("status").className = bad ? "bad" : ""; };
   const option = (value, text) => Object.assign(document.createElement("option"), { value, textContent: text });
+  const editing = () => ($("which").value.startsWith("g") ? Number($("which").value.slice(1)) : null);
 
-  function fill(s) {
-    for (const f of FIELDS) $(f).value = s[f] ?? "";
-    for (const f of CHECKS) $(f).checked = !!s[f];
-    suit();
-    draw(0);
+  function types() {
+    const others = Object.keys(NAMES).filter((t) => !fits.some((f) => f.type === t));
+    const list = [...fits, ...others.filter((t) => all || t === type).map((t) => ({ type: t, why: "" }))];
+    $("types").replaceChildren(...list.map((f) => {
+      const b = Object.assign(document.createElement("button"), { type: "button" });
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(f.type === type));
+      b.append(NAMES[f.type]);
+      if (f.why) b.append(Object.assign(document.createElement("small"), { textContent: f.why }));
+      b.addEventListener("click", () => { type = f.type; picked = true; types(); draw(0); });
+      return b;
+    }));
+    $("more").hidden = all;
+    $("axes").hidden = type === "pie" || type === "doughnut";
+    $("zeroBox").hidden = !["line", "scatter"].includes(type);
   }
 
-  // Only what the type uses.
-  function suit() {
-    const t = $("type").value;
-    const round = t === "pie" || t === "doughnut";
-    $("axes").hidden = round;
-    $("zeroBox").hidden = !["line", "scatter"].includes(t);
-    $("dataLabel").textContent = t === "scatter" ? "Data: x in the first column, y in the others" : "Data: paste from a spreadsheet, or type CSV";
+  // New data: what suits it, then the picture.
+  function read(wait = 500) {
+    clearTimeout(timer);
+    const mine = ++asked;
+    if (!$("data").value.trim()) { $("rest").hidden = true; say(""); return; }
+    timer = setTimeout(async () => {
+      try {
+        const next = (await simplesaurus.ask({ do: "suggest", data: $("data").value })).types;
+        if (mine !== asked) return;
+        fits = next;
+        if (!picked || !type) type = fits[0].type;
+        $("rest").hidden = false;
+        types();
+        draw(0);
+      } catch (e) {
+        if (mine !== asked) return;
+        $("rest").hidden = true;
+        say(e.message, true);
+      }
+    }, wait);
   }
 
   function draw(wait = 700) {
@@ -123,8 +150,7 @@
       try {
         const { image } = await simplesaurus.ask({ do: "preview", spec: spec() });
         if (mine !== asked) return;
-        const img = Object.assign(new Image(), { src: image, alt: "Preview of the graph" });
-        $("preview").replaceChildren(img);
+        $("preview").replaceChildren(Object.assign(new Image(), { src: image, alt: "Preview of the graph" }));
         $("preview").classList.remove("old");
         if (!busy) say("");
       } catch (e) {
@@ -133,68 +159,89 @@
     }, wait);
   }
 
-  function show(next, keep = "") {
+  function show(next, keep) {
     doc = next;
-    $("which").replaceChildren(option("", "New graph"), ...doc.graphs.map((g, i) => {
-      const o = option(String(i), g.spec ? `Edit: ${g.spec.title || g.alt}` : `${g.alt || "A graph"} (not made here)`);
+    const group = (label, options) => {
+      const g = Object.assign(document.createElement("optgroup"), { label });
+      g.append(...options);
+      return g;
+    };
+    const graphs = doc.graphs.map((g, i) => {
+      const o = option(`g${i}`, g.spec ? g.spec.title || g.alt : `${g.alt || "A graph"} (not made here)`);
       o.disabled = !g.spec;
       return o;
-    }));
-    $("which").value = keep;
+    });
+    $("which").replaceChildren(
+      ...(doc.tables.length ? [group("Tables in this document", doc.tables.map((t, i) => option(`t${i}`, t.name)))] : []),
+      option("own", "Paste my own data"),
+      ...(graphs.length ? [group("Change a graph already here", graphs)] : []),
+    );
+    if ([...$("which").options].some((o) => o.value === keep && !o.disabled)) $("which").value = keep;
     const place = $("section").value;
     $("section").replaceChildren(option("", "At the end"), ...doc.sections.map((s, i) => option(String(i), `${"\u00a0\u00a0".repeat(s.level - 1)}At the end of “${s.text}”`)));
     if ([...$("section").options].some((o) => o.value === place)) $("section").value = place;
-    $("from").hidden = !doc.tables.length;
-    $("table").replaceChildren(option("", "Choose a table…"), ...doc.tables.map((t, i) => option(String(i), t.name)));
     mode();
   }
 
   function mode() {
-    const editing = $("which").value !== "";
-    $("place").hidden = editing;
-    $("go").textContent = editing ? "Update graph" : "Add to document";
+    const edits = editing() !== null;
+    $("place").hidden = edits;
+    $("go").textContent = edits ? "Update graph" : "Add to document";
     $("go").disabled = busy || !doc.document;
+    $("change").hidden = $("which").value === "own" || !$("paste").hidden;
   }
 
-  async function refresh() {
+  // The data chosen: a table, a graph's own, or an empty box to paste in.
+  function choose() {
+    const v = $("which").value;
+    const g = editing() === null ? null : doc.graphs[editing()];
+    const s = g ? g.spec : v === "own" ? {} : { data: doc.tables[Number(v.slice(1))].data };
+    for (const f of FIELDS) $(f).value = s[f] ?? (f === "size" ? "normal" : "");
+    for (const f of CHECKS) $(f).checked = !!s[f];
+    type = s.type ?? null;
+    picked = !!g;
+    all = false;
+    $("paste").hidden = v !== "own";
+    mode();
+    read(0);
+  }
+
+  async function refresh(first) {
     if (busy) return;
-    const was = doc.graphs[$("which").value]?.url;
+    const was = $("which").value;
+    const data = $("data").value;
+    const url = doc.graphs[editing() ?? -1]?.url;
     const next = await simplesaurus.ask({ do: "look" });
     if (busy) return;
-    const i = was ? next.graphs.findIndex((g) => g.url === was) : -1;
-    show(next, i < 0 ? "" : String(i));
+    // The same graph or table, wherever it is in the document now.
+    const i = url ? next.graphs.findIndex((g) => g.url === url) : was.startsWith("t") ? next.tables.findIndex((t) => t.data === doc.tables[Number(was.slice(1))]?.data) : -1;
+    const keep = was === "own" ? "own" : i >= 0 ? `${was[0]}${i}` : "";
+    show(next, keep);
+    if (first || (was !== "own" && i < 0)) choose();
+    else $("data").value = data;
     if (!doc.document) say("Open a document to add a graph to it.");
   }
 
-  $("which").addEventListener("change", () => {
-    const g = doc.graphs[$("which").value];
-    mode();
-    fill(g ? g.spec : { type: "bar", size: "normal", data: EXAMPLE });
-  });
-  $("table").addEventListener("change", () => {
-    const t = doc.tables[$("table").value];
-    if (!t) return;
-    $("data").value = t.data;
-    $("table").value = "";
-    draw(0);
-  });
-  $("type").addEventListener("change", () => { suit(); draw(0); });
-  for (const f of [...FIELDS, ...CHECKS]) $(f).addEventListener("input", () => draw());
+  $("which").addEventListener("change", choose);
+  $("change").addEventListener("click", () => { $("paste").hidden = false; mode(); $("data").focus(); });
+  $("more").addEventListener("click", () => { all = true; types(); });
+  $("data").addEventListener("input", () => read());
+  for (const f of [...FIELDS.filter((f) => f !== "data"), ...CHECKS]) $(f).addEventListener("input", () => draw());
 
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (busy || !doc.document) return;
-    const which = $("which").value;
+    if (busy || !doc.document || !type || $("rest").hidden) return;
+    const g = editing();
+    const was = $("which").value;
     const at = $("section").value;
     busy = true;
     mode();
-    say(which === "" ? "Adding…" : "Updating…");
+    say(g === null ? "Adding…" : "Updating…");
     try {
-      const next = await simplesaurus.ask(which === ""
+      show(await simplesaurus.ask(g === null
         ? { do: "insert", spec: spec(), section: at === "" ? null : { index: Number(at), text: doc.sections[at].text } }
-        : { do: "update", spec: spec(), index: Number(which), url: doc.graphs[which].url });
-      show(next, which);
-      say(which === "" ? "Added." : "Updated.");
+        : { do: "update", spec: spec(), index: g, url: doc.graphs[g].url }), was);
+      say(g === null ? "Added." : "Updated.");
     } catch (err) {
       say(err.message, true);
     } finally {
@@ -205,6 +252,5 @@
 
   // The document may have changed while the person was in it.
   window.addEventListener("focus", () => refresh().catch(() => {}));
-  fill({ type: "bar", size: "normal", data: EXAMPLE });
-  refresh().catch((e) => say(e.message, true));
+  refresh(true).catch((e) => say(e.message, true));
 </script>

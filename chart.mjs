@@ -282,3 +282,37 @@ export function sectionsIn(text) {
   }
   return found.map((h, i) => ({ ...h, to: found.slice(i + 1).find((n) => n.level <= h.level)?.from ?? null }));
 }
+
+/** The graphs that suit some data, best first: [{ type, why }]. Read from
+ *  its shape: how many series, how many rows, whether the labels are dates
+ *  or numbers in order, and whether the numbers are parts of a whole. */
+export function suggest(data) {
+  const { labels, series } = readTable(data, "bar");
+  const nums = series.flatMap((s) => s.values).filter((v) => v !== null);
+  const many = series.length > 1;
+  const ordered = (xs) => xs.length > 2 && (xs.every((x, i) => !i || x > xs[i - 1]) || xs.every((x, i) => !i || x < xs[i - 1]));
+  const DATE = /^(\d{4}([-/ ]?(\d{1,2}|Q[1-4]))?([-/]\d{1,2})?|Q[1-4]( \d{4})?|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?( \d{2,4})?|(mon|tue|wed|thu|fri|sat|sun)[a-z]*|(day|week|month|year) \d+)$/i;
+  const time = labels.length > 1 && labels.every((l) => DATE.test(l.trim()));
+  const asNumbers = labels.map(numberOf);
+  const numeric = !time && labels.length > 1 && asNumbers.every((n) => Number.isFinite(n));
+  const long = labels.some((l) => l.length > 14) || labels.length > 10;
+  const whole = !many && labels.length >= 2 && labels.length <= 6 && nums.length === labels.length && nums.every((n) => n > 0);
+  const sum = nums.reduce((a, b) => a + b, 0);
+  const out = [];
+  const add = (type, why) => out.some((o) => o.type === type) || out.push({ type, why });
+  if (time) {
+    add("line", "Change over time");
+    add("bar", many ? "Compare each period side by side" : "Compare the periods");
+    if (nums.every((n) => n >= 0)) add("area", "Change over time, filled in");
+  } else if (numeric) {
+    add("scatter", "How two numbers relate");
+    if (ordered(asNumbers)) add("line", "The trend as the first column rises");
+  } else {
+    if (whole && Math.abs(sum - 100) < 1.5) add("pie", "Shares that add up to 100");
+    add(long ? "horizontal" : "bar", long ? "Compare, with room for the labels" : "Compare the rows");
+    add(long ? "bar" : "horizontal", long ? "Compare the rows" : "Compare, with room for long labels");
+    if (whole) add("pie", "Each row's share of the total");
+  }
+  if (many && !numeric && nums.every((n) => n >= 0)) add("stacked", "Totals, and what makes them up");
+  return out;
+}
