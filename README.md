@@ -1,16 +1,36 @@
 # QuickChart graphs for Simplesaurus
 
-A [Simplesaurus](https://github.com/simplesaurus/simplesaurus) add-on that turns a table into a graph. The graph goes in the document as an ordinary image link, so any Markdown app that loads web images shows it.
+A [Simplesaurus](https://github.com/simplesaurus/simplesaurus) add-on that graphs your tables. A graph is a numbered figure, like Simplesaurus's own diagrams: refer to it in the text, and credit where its data comes from in its caption.
 
-- **Tools → Graphs**: paste from a spreadsheet, or pick a table already in the document. Check the preview, then choose the section it goes in. Pick a graph made here to change it later.
-- **`/` menu → Graph the last table**: a bar chart of the document's last table, put after it.
+- **Tools → Graphs**: pick a table from the document, or paste one from a spreadsheet. Give it a caption and its data's source, check the preview, and choose where it goes. Pick a graph later to change it, update it from its table, or remove it.
+- **`/` menu → Graph the last table**: a bar chart of the document's last table, captioned like the table.
+- **`/` menu → Update graphs from their tables**: redraws graphs whose table changed.
 - **Types**: bar, horizontal bar, stacked bar, line, area, scatter, pie and doughnut.
+
+In the file, a graph is a code block that reads as plain text: its settings, then its data.
+
+````
+```quickchart
+type: line
+x: Week
+y: Yield (mg)
+table: Week, Control, Treated
+
+Week,Control,Treated
+1,12,14
+2,15,21
+```
+
+*Figure 1.* Yield by week. Data from [^trial].
+````
+
+It needs a Simplesaurus newer than 0.3.3 (one that lets add-ons put in their own blocks as figures); an older one says so when a graph is added. Graphs made by version 0.1 (image links) are turned into blocks by **Update graphs from their tables**, or the button the Graphs panel shows.
 
 ## Your data
 
-Graphs are drawn by [quickchart.io](https://quickchart.io), a separate service with its own terms and rate limits. A graph's data is sent there, and anyone with the document can read it in the image's link. Don't use it for confidential numbers.
+Graphs are drawn by [quickchart.io](https://quickchart.io), a separate service with its own terms and rate limits. Each graph's data is sent there to draw it. Don't use it for confidential numbers.
 
-The graphs need an internet connection to show.
+A graph is drawn once and kept, so it shows offline after that. Other Markdown apps show the block's text.
 
 ## Install
 
@@ -26,7 +46,7 @@ simplesaurus addon quickchart add --doc <doc> type=line title="Yield by week" x=
 
 ## Limits
 
-250 rows and 7 columns of numbers (one column and 7 rows for pie and doughnut), in a link of at most 8,000 characters.
+250 rows and 7 columns of numbers (one column and 7 rows for pie and doughnut).
 
 ## Working on it
 
@@ -34,7 +54,7 @@ It has no dependencies and no build step. Run the tests with `node --test`.
 
 | File | What it is |
 |---|---|
-| `chart.mjs` | Reads tables, and makes links and reads them back |
+| `chart.mjs` | Reads tables, writes and reads graph blocks, finds captions and references (and reads 0.1's links) |
 | `main.mjs` | The program Simplesaurus runs |
 | `panel.html` | The Graphs panel |
 | `sdk.mjs` | Simplesaurus's add-on library, copied unchanged |
@@ -42,7 +62,7 @@ It has no dependencies and no build step. Run the tests with `node --test`.
 To make a release, set the version in `addon.json`, commit, tag it, and build the zip from the tag:
 
 ```
-git archive --format=zip -o quickchart-0.1.0.zip v0.1.0 addon.json main.mjs chart.mjs sdk.mjs panel.html skill.md README.md LICENSE
+git archive --format=zip -o quickchart-0.2.0.zip v0.2.0 addon.json main.mjs chart.mjs sdk.mjs panel.html skill.md README.md LICENSE
 ```
 
 Attach it to a GitHub release, then update its entry in [simplesaurus/addons](https://github.com/simplesaurus/addons).

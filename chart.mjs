@@ -1,9 +1,13 @@
-// Graphs as quickchart.io links, with nothing of Simplesaurus or the network
+// Graphs drawn by quickchart.io, with nothing of Simplesaurus or the network
 // in it, so it can be tested on its own.
 //
-// A graph is a `spec`: { type, title, x, y, data, size, values, zero }, where
-// `data` is the table as text. The link holds everything: `specOf` reads the
-// spec back out of it, so a graph can be edited with nothing else kept.
+// A graph is a `spec`: { type, title, x, y, data, size, values, zero, table },
+// where `data` is the table as CSV and `table` the header row of the
+// document's table it was made from, if any. In the document it is a
+// ```quickchart block (blockOf, specOfBlock): its settings, a blank line,
+// then its data, so the file reads well as plain text, and a caption under it
+// makes it a numbered figure. Version 0.1 put graphs in as image links
+// (urlOf, specOf, graphsIn): those are read so they can be converted.
 
 export const HOST = "https://quickchart.io/chart";
 
@@ -117,28 +121,37 @@ export function clean(s = {}) {
     size: Object.hasOwn(SIZES, s.size) ? s.size : "normal",
     values: !!s.values,
     zero: !!s.zero,
+    table: line(s.table),
   };
 }
 
 /** The Chart.js (version 4) settings for a spec: plain JSON, no functions. */
-export function configOf(spec) {
+export function configOf(spec, theme = "light") {
   const s = clean(spec);
+  const ink = theme === "dark" ? "#d1d7e0" : "#444";
+  const grid = theme === "dark" ? "#3d444d" : "#e1e4e8";
   const t = readTable(s.data, s.type);
   const round = isRound(s.type);
   const lines = s.type === "line" || s.type === "area";
   const datasets = t.series.map(({ name, values }, i) => {
     const c = COLORS[i];
-    if (round) return { label: name, data: values, backgroundColor: COLORS.slice(0, values.length), borderColor: "#fff", borderWidth: 2 };
+    if (round) return { label: name, data: values, backgroundColor: COLORS.slice(0, values.length), borderColor: theme === "dark" ? "#0d1117" : "#fff", borderWidth: 2 };
     if (s.type === "scatter") return { label: name, data: values.flatMap((y, k) => (y === null ? [] : [{ x: t.labels[k], y }])), backgroundColor: c, pointRadius: 4 };
-    if (lines) return { label: name, data: values, borderColor: c, backgroundColor: s.type === "area" ? c + "33" : c, borderWidth: 2, pointRadius: values.length > 40 ? 0 : 3, ...(s.type === "area" ? { fill: true } : {}) };
+    if (lines) return { label: name, data: values, borderColor: c, backgroundColor: s.type === "area" ? c + "33" : c, borderWidth: 3, pointRadius: values.length > 40 ? 0 : 4, ...(s.type === "area" ? { fill: true } : {}) };
     return { label: name, data: values, backgroundColor: c, ...(s.values && s.type === "stacked" ? { datalabels: { color: INKS[i] } } : {}) };
   });
-  const plugins = { legend: { display: round || t.series.length > 1, position: "bottom" } };
-  if (s.title) plugins.title = { display: true, text: s.title, font: { size: 16 } };
-  if (s.values) plugins.datalabels = round ? { display: true, color: INKS.slice(0, t.labels.length), font: { weight: "bold" } } : s.type === "stacked" ? { display: true } : { display: true, anchor: "end", align: "end", color: "#444" };
+  // Big enough to read when the graph is shown narrower than it is drawn.
+  const font = { size: 15 };
+  const plugins = { legend: { display: round || t.series.length > 1, position: "bottom", labels: { font, ...(theme === "dark" ? { color: ink } : {}) } } };
+  if (s.title) plugins.title = { display: true, text: s.title, font: { size: 18, weight: "bold" }, ...(theme === "dark" ? { color: ink } : {}) };
+  if (s.values) plugins.datalabels = round ? { display: true, color: INKS.slice(0, t.labels.length), font: { weight: "bold" } } : s.type === "stacked" ? { display: true } : { display: true, anchor: "end", align: "end", color: ink };
   const options = { plugins };
   if (!round) {
-    const axis = (text) => (text ? { title: { display: true, text } } : {});
+    const axis = (text) => ({
+      ...(text ? { title: { display: true, text, font, ...(theme === "dark" ? { color: ink } : {}) } } : {}),
+      ticks: { font, ...(theme === "dark" ? { color: ink } : {}) },
+      ...(theme === "dark" ? { grid: { color: grid } } : {}),
+    });
     const x = axis(s.x);
     const y = axis(s.y);
     const numbers = s.type === "horizontal" ? x : y;
@@ -189,7 +202,7 @@ export function specOf(url) {
       y: o.scales?.y?.title?.text,
       values: !!o.plugins.datalabels,
       zero: !!(type === "horizontal" ? o.scales?.x : o.scales?.y)?.beginAtZero,
-      data: csv([[type === "scatter" ? "x" : "Label", ...sets.map((d) => d.label)], ...rows]),
+      data: csv([[type === "scatter" ? "x" : (o.scales?.[o.indexAxis === "y" ? "y" : "x"]?.title?.text || "Label"), ...sets.map((d) => d.label)], ...rows]),
     });
     return urlOf(spec) === urlOf_normal(url) ? spec : null;
   } catch {
@@ -253,7 +266,9 @@ export function tablesIn(text) {
       const data = csv(rows);
       try {
         readTable(data);
-        out.push({ name: `${rows[0].filter(Boolean).join(", ")}${heading ? ` (in ${heading})` : ""}`, data, to: last.at + last.line.length });
+        const head = headOf(rows[0]);
+        const caption = captionAbove(text, run[0].at);
+        out.push({ name: caption ?? `${head}${heading ? ` (in ${heading})` : ""}`, caption: caption?.replace(/^Table (?:\d+|\?)\.\s*/, "") ?? "", head, data, to: last.at + last.line.length, heading });
       } catch {
         // A table of words: nothing to graph.
       }
@@ -281,4 +296,102 @@ export function sectionsIn(text) {
     if (h) found.push({ level: h[1].length, text: h[2], from: at });
   }
   return found.map((h, i) => ({ ...h, to: found.slice(i + 1).find((n) => n.level <= h.level)?.from ?? null }));
+}
+
+/** A table's header row, as a graph's `table` setting names it. */
+export const headOf = (cells) => cells.map((c) => String(c).trim()).filter(Boolean).join(", ");
+
+/** "Table 1. Made-up weekly yield" from the "*Table 1.* …" paragraph just above `at`. */
+function captionAbove(text, at) {
+  const before = text.slice(0, at).replace(/\s+$/, "");
+  const para = before.slice(before.lastIndexOf("\n\n") + 1).trim();
+  const m = /^([*_])(Table (?:\d+|\?)\.)\1\s*(.*)$/s.exec(para);
+  return m ? `${m[2]} ${m[3].replace(/\[\^[^\]]+\]/g, "").trim()}`.trim() : null;
+}
+
+// ------------------------------------------------------------- the block
+
+export const LANGUAGE = "quickchart";
+const KEYS = ["type", "title", "x", "y", "size", "values", "zero", "table"];
+const yes = (v) => /^(yes|true|1)$/i.test(String(v).trim());
+
+/** A graph as its block's source: settings, a blank line, then the data. */
+export function blockOf(spec) {
+  const s = clean(spec);
+  readTable(s.data, s.type); // says what is wrong before it is put in
+  const lines = [`type: ${s.type}`];
+  for (const k of ["title", "x", "y"]) if (s[k]) lines.push(`${k}: ${s[k]}`);
+  if (s.size !== "normal") lines.push(`size: ${s.size}`);
+  if (s.values) lines.push("values: yes");
+  if (s.zero) lines.push("zero: yes");
+  if (s.table) lines.push(`table: ${s.table}`);
+  const rows = rowsOf(s.data);
+  return `${lines.join("\n")}\n\n${csv(rows)}`;
+}
+
+/** The graph a block's source describes. Throws what to fix, naming the line. */
+export function specOfBlock(source) {
+  const lines = String(source ?? "").replace(/\r/g, "").split("\n");
+  const spec = {};
+  let i = 0;
+  for (; i < lines.length && lines[i].trim(); i++) {
+    const m = /^\s*([a-z]+)\s*:\s*(.*)$/i.exec(lines[i]);
+    if (!m || !KEYS.includes(m[1].toLowerCase())) {
+      if (i === 0) break; // no settings: the block is all data
+      throw new Error(`Line ${i + 1}, “${lines[i]}”, isn't a setting. Settings are ${KEYS.join(", ")}, then a blank line, then the data.`);
+    }
+    const k = m[1].toLowerCase();
+    const v = m[2].trim();
+    if (k === "type" && !Object.hasOwn(TYPES, v)) throw new Error(`There's no type “${v}”. Use one of ${Object.keys(TYPES).join(", ")}.`);
+    if (k === "size" && !Object.hasOwn(SIZES, v)) throw new Error(`There's no size “${v}”. Use one of ${Object.keys(SIZES).join(", ")}.`);
+    spec[k] = k === "values" || k === "zero" ? yes(v) : v;
+  }
+  spec.data = lines.slice(i).join("\n").trim();
+  const s = clean(spec);
+  readTable(s.data, s.type);
+  return s;
+}
+
+/** The graphs in a document: [{ from, to, source, spec, error, caption }],
+ *  where `caption` is the "*Figure N.* …" paragraph just after the block. */
+export function blocksOf(text) {
+  const re = /^```quickchart[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
+  return [...text.matchAll(re)].map((m) => {
+    const body = m[1].replace(/\n$/, "").split("\n");
+    const at = body.indexOf(SOURCE_LINE);
+    const source = (at < 0 ? body : body.slice(at + 1)).join("\n").trim();
+    const to = m.index + m[0].length;
+    let spec = null;
+    let error = null;
+    try {
+      spec = specOfBlock(source);
+    } catch (e) {
+      error = e.message;
+    }
+    const after = /^\n\n([*_])Figure (\d+|\?)\.\1[ \t]*([^\n]*(?:\n(?!\n)[^\n]*)*)/.exec(text.slice(to));
+    const caption = after ? { number: after[2], text: after[3].trim() } : null;
+    return { from: m.index, to, source, spec, error, caption };
+  });
+}
+export const SOURCE_LINE = "── source ──";
+
+/** The text drawing kept in the file above the source: what the graph shows. */
+export const textOf = (spec) => altOf(spec);
+
+// ------------------------------------------------------------ references
+
+/** The document's reference entries that have an address, for a caption to
+ *  cite: [{ key, label, url }]. */
+export function referencesIn(text) {
+  const out = [];
+  for (const m of text.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) {
+    const entry = m[2];
+    if (/^ai-/.test(m[1])) continue; // the AI-use note, not a source
+    const url = /<(https?:\/\/[^>\s]+)>/.exec(entry)?.[1] ?? /\((https?:\/\/[^)\s]+)\)/.exec(entry)?.[1] ?? /(https?:\/\/[^\s>)]+)/.exec(entry)?.[1];
+    if (!url) continue;
+    const title = /\*([^*]+)\*/.exec(entry)?.[1]?.trim();
+    const plain = entry.replace(/<[^>]*>|\[([^\]]*)\]\([^)]*\)|[*_]/g, "$1").trim();
+    out.push({ key: m[1], label: title ?? (plain.length > 70 ? plain.slice(0, 69) + "…" : plain), url });
+  }
+  return out;
 }

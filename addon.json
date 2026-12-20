@@ -1,17 +1,29 @@
 {
   "id": "quickchart",
   "name": "QuickChart graphs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 1,
   "main": "main.mjs",
-  "description": "Turns a table into a graph, put in the document as an ordinary image link that any Markdown app shows. Drawn by quickchart.io, which is sent the graph's data.",
+  "description": "Graphs of your tables, as numbered figures you can refer to and cite. Drawn by quickchart.io, which is sent the graph's data.",
   "permissions": ["document:read", "document:edit"],
   "contributes": {
+    "blocks": [
+      {
+        "language": "quickchart",
+        "title": "QuickChart graph",
+        "example": "type: line\nx: Week\ny: Yield (mg)\n\nWeek,Control,Treated\n1,12,14\n2,15,21\n3,14,25"
+      }
+    ],
     "commands": [
       {
         "id": "add",
         "title": "Graph the last table",
-        "description": "Puts in a graph. With no arguments: a bar chart of the document's last table, after that table. Otherwise key=value arguments: type (bar, horizontal, stacked, line, area, scatter, pie, doughnut), title, x, y (axis titles), data (CSV, rows split by \\n; none: the last table), section (a heading, for where it goes), size (normal, wide, square), values=yes, zero=yes."
+        "description": "Puts in a graph. With no arguments: a bar chart of the document's last table, at the end of that table's section, captioned like the table (a caption makes it a numbered figure). Otherwise key=value arguments: type (bar, horizontal, stacked, line, area, scatter, pie, doughnut), caption (makes it a figure), cite (a reference key, credited as the data's source), table (a table's number or words from its caption), data (CSV, rows split by \\n), title, x, y (axis titles), section (a heading, for where it goes), size (normal, wide, square), values=yes, zero=yes."
+      },
+      {
+        "id": "update",
+        "title": "Update graphs from their tables",
+        "description": "Draws again each graph whose table has changed since, and turns version 0.1's image-link graphs into graphs that can be edited."
       }
     ],
     "panel": { "title": "Graphs", "page": "panel.html" },
