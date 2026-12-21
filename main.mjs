@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { addon } from "./sdk.mjs";
-import { HOST, LANGUAGE, SIZES, TYPES, blockOf, blocksOf, clean, configOf, graphsIn, readTable, referencesIn, rowsOf, sectionsIn, specOfBlock, tablesIn, textOf } from "./chart.mjs";
+import { HOST, LANGUAGE, SIZES, TYPES, blockOf, blocksOf, clean, configOf, graphsIn, readTable, referencesIn, rowsOf, sectionsIn, specOfBlock, tablesIn, textOf, urlOf } from "./chart.mjs";
 
 let storage = null;
 
-/** Ask quickchart.io for a drawing; what went wrong in plain words if it can't. */
+/** Ask quickchart.io for a drawing (SVG or PNG); what went wrong in plain words if it can't. */
 async function fetchDrawing(body) {
   let r;
   try {
@@ -14,35 +14,41 @@ async function fetchDrawing(body) {
   } catch {
     throw new Error("quickchart.io can't be reached, so the graph can't be drawn. Check your internet connection.");
   }
-  const text = await r.text();
+  const bytes = Buffer.from(await r.arrayBuffer());
   if (r.status === 429) throw new Error("quickchart.io is limiting how often it draws for you. Wait a minute and try again.");
   const why = r.headers.get("x-quickchart-error");
-  if (why || !r.ok || !r.headers.get("content-type")?.startsWith("image/svg")) throw new Error(`quickchart.io couldn't draw it: ${why ?? `error ${r.status}`}`);
-  return text;
+  if (why || !r.ok || !r.headers.get("content-type")?.startsWith(`image/${body.format === "svg" ? "svg" : "png"}`)) throw new Error(`quickchart.io couldn't draw it: ${why ?? `error ${r.status}`}`);
+  return bytes;
 }
 
-/** The graph as SVG, sized as its spec says. Kept in the add-on's folder, so
- *  a graph drawn once still shows offline and isn't sent again. */
-async function svgOf(spec, theme) {
+/** The graph as SVG (text) or PNG (bytes, twice its size, for print), sized
+ *  as its spec says. Kept in the add-on's folder, so a graph drawn once
+ *  still shows offline and isn't sent again. */
+async function drawingOf(spec, theme, format = "svg") {
   const s = clean(spec);
   const [width, height] = SIZES[s.size];
-  const body = { version: "4", format: "svg", backgroundColor: "transparent", width, height, chart: configOf(s, theme) };
+  const body = { version: "4", format, backgroundColor: format === "svg" ? "transparent" : "white", width, height, devicePixelRatio: 2, chart: configOf(s, theme) };
   const key = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 32);
-  const file = storage ? path.join(storage, "drawn", `${key}.svg`) : null;
+  const file = storage ? path.join(storage, "drawn", `${key}.${format}`) : null;
   if (file) {
-    const kept = await readFile(file, "utf8").catch(() => null);
-    if (kept) return kept;
+    const kept = await readFile(file).catch(() => null);
+    if (kept) return format === "svg" ? kept.toString("utf8") : kept;
   }
-  const svg = (await fetchDrawing(body)).replace(/(<svg\b[^>]*?)\swidth="[^"]*"\s+height="[^"]*"/, `$1 width="${width}" height="${height}"`);
+  let out = await fetchDrawing(body);
+  if (format === "svg") out = out.toString("utf8").replace(/(<svg\b[^>]*?)\swidth="[^"]*"\s+height="[^"]*"/, `$1 width="${width}" height="${height}"`);
   if (file) {
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, svg);
+    await writeFile(file, out);
   }
-  return svg;
+  return out;
 }
 
-/** Drawing a ```quickchart block. The text form is drawn here; the picture by quickchart.io. */
-async function draw({ source, theme }) {
+const svgOf = (spec, theme) => drawingOf(spec, theme, "svg");
+
+/** Drawing a ```quickchart block. The text form is drawn here; the picture
+ *  by quickchart.io. For an export (`want`): a link anyone can open, for
+ *  Markdown on GitHub and the like, and a PNG, for Word. */
+async function draw({ source, theme, want = [] }) {
   let spec;
   try {
     spec = specOfBlock(source);
@@ -50,10 +56,19 @@ async function draw({ source, theme }) {
     return { error: e.message };
   }
   const text = textOf(spec);
+  const extra = {};
+  if (want.includes("link")) {
+    try {
+      extra.link = urlOf(spec);
+    } catch {
+      // Too much data for a link: the export shows the text instead.
+    }
+  }
   try {
-    return { svg: await svgOf(spec, theme), text };
+    if (want.includes("png")) extra.png = (await drawingOf(spec, "light", "png")).toString("base64");
+    return { svg: await svgOf(spec, theme), text, ...extra };
   } catch (e) {
-    return { error: e.message, text };
+    return { error: e.message, text, ...(extra.link ? { link: extra.link } : {}) };
   }
 }
 

@@ -30,7 +30,9 @@ It needs a Simplesaurus newer than 0.3.3 (one that lets add-ons put in their own
 
 Graphs are drawn by [quickchart.io](https://quickchart.io), a separate service with its own terms and rate limits. Each graph's data is sent there to draw it. Don't use it for confidential numbers.
 
-A graph is drawn once and kept, so it shows offline after that. Other Markdown apps show the block's text.
+A graph is drawn once and kept, so it shows offline after that.
+
+**Exports.** HTML, PDF and Word exports have the graph as a picture. A Markdown export (for GitHub, GitLab, Obsidian or Confluence) has it as a quickchart.io image link, which those sites show: the link carries the graph's data, so anyone with the file can read it. Untick **Add-ons' pictures as web links** in the Export window, or pass `--no-addon-links` to `simplesaurus export`, to have the graph's text description instead.
 
 ## Install
 
